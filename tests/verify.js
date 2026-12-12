@@ -68,12 +68,20 @@
 
     var seenIds = {};
     var catCounts = {};
+    function containsInverseTrig(q) {
+      var text = [q.prompt || '', q.condition || '', q.answer || ''].join(' ').toLowerCase();
+      return text.indexOf('arc') !== -1;
+    }
+
     bank.forEach(function (q) {
       assert(!seenIds[q.id], 'Duplicate formula id: ' + q.id);
       seenIds[q.id] = true;
       assert(q.difficulty === 'medium' || q.difficulty === 'hard', 'Missing difficulty on ' + q.id);
       assert(q.prompt.indexOf('치역') === -1 && q.prompt.indexOf('정의역') === -1, 'Range/domain question should be removed: ' + q.id);
       assert(q.mode !== 'interval', 'Interval range/domain question should be removed: ' + q.id);
+      if (q.category !== 'inverse') {
+        assert(!containsInverseTrig(q), 'Non-inverse formula contains arc*: ' + q.id + ' (' + q.category + ')');
+      }
       catCounts[q.category] = (catCounts[q.category] || 0) + 1;
 
       var construct = canConstructFromKeypad(q.answer);
@@ -100,6 +108,9 @@
     pBank.forEach(function (q) {
       assert(q.difficulty === 'medium' || q.difficulty === 'hard', 'Practice missing difficulty: ' + q.id);
       assert(Array.isArray(q.steps) && q.steps.length === 3, 'Practice missing 3-step solution: ' + q.id);
+      if (q.category !== 'inverse') {
+        assert(!containsInverseTrig(q), 'Non-inverse practice contains arc*: ' + q.id + ' (' + q.category + ')');
+      }
 
       var construct = canConstructFromKeypad(q.answer);
       assert(construct.ok, '[' + q.id + '] Practice answer not typable: ' + q.answer + ' (stuck: ' + construct.stuckAt + ')');
@@ -128,6 +139,9 @@
         assert(q.difficulty === genObj.difficulty, 'Generator ' + gIdx + ' difficulty mismatch');
         assert(q.category === genObj.category, 'Generator ' + gIdx + ' category mismatch');
         assert(Array.isArray(q.steps) && q.steps.length === 3, 'Generator ' + gIdx + ' missing steps');
+        if (q.category !== 'inverse') {
+          assert(!containsInverseTrig(q), 'Non-inverse generator ' + gIdx + ' produced arc*: ' + q.prompt);
+        }
 
         var construct = canConstructFromKeypad(q.answer);
         assert(construct.ok, 'Generator ' + gIdx + ' answer not typable: ' + q.answer + ' (stuck: ' + construct.stuckAt + ')');
@@ -142,10 +156,42 @@
       }
     });
 
-    // 5. Practice set size checks for key mode/difficulty combinations
+    // 5. Practice set checks: 'all' must NEVER include 'inverse'; 'inverse' must return ONLY 'inverse'
     ['all', 'medium', 'hard'].forEach(function (diff) {
-      var set = Practice.generatePracticeSet('all', diff, 10);
-      assert(set.length === 10, 'Practice set (all, ' + diff + ') returned ' + set.length + ' instead of 10');
+      var setAll = Practice.generatePracticeSet('all', diff, 10);
+      assert(setAll.length === 10, 'Practice set (all, ' + diff + ') returned ' + setAll.length + ' instead of 10');
+      setAll.forEach(function (q) {
+        assert(q.category !== 'inverse', 'Practice set (all, ' + diff + ') leaked inverse question: ' + q.id);
+        assert(!containsInverseTrig(q), 'Practice set (all, ' + diff + ') leaked arc* question: ' + q.prompt);
+      });
+
+      var setInv = Practice.generatePracticeSet('inverse', diff, 10);
+      assert(setInv.length === 10, 'Practice set (inverse, ' + diff + ') returned ' + setInv.length + ' instead of 10');
+      setInv.forEach(function (q) {
+        assert(q.category === 'inverse', 'Practice set (inverse, ' + diff + ') returned non-inverse: ' + q.id);
+      });
+    });
+
+    // Check symmetry questions exist & reject echoes
+    var symChecks = [
+      [bank, 'sym-01', '-sin x', true],
+      [bank, 'sym-01', 'sin(-x)', false],
+      [bank, 'sym-02', 'cos x', true],
+      [bank, 'sym-02', 'cos(-x)', false],
+      [bank, 'sym-03', '-tan x', true],
+      [bank, 'sym-07', 'sin x', true],
+      [bank, 'sym-08', '-cos x', true],
+      [bank, 'sym-10', '-sin x', true],
+      [bank, 'sym-12', 'tan x', true],
+      [bank, 'sym-13', '-sin x', true]
+    ];
+    symChecks.forEach(function (tc) {
+      var q = byId(tc[0], tc[1]);
+      assert(q !== null, 'Missing symmetry question: ' + tc[1]);
+      if (q) {
+        var r = Evaluator.checkAnswer(q, tc[2]);
+        assert(r.isCorrect === tc[3], 'Symmetry check failed [' + tc[1] + '] "' + tc[2] + '"');
+      }
     });
 
     // 6. Extended numeric & formula equivalence checks

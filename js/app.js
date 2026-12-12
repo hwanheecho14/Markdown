@@ -187,6 +187,10 @@
       btn.className = 'cat-chip' + (cat.id === state.category ? ' is-active' : '');
       btn.dataset.category = cat.id;
       btn.textContent = cat.label;
+      if (cat.title) {
+        btn.title = cat.title;
+        btn.setAttribute('aria-label', cat.title);
+      }
       btn.addEventListener('click', function () {
         pulseHaptic();
         selectCategory(cat.id);
@@ -280,7 +284,8 @@
 
   function pickFormulaQuestions(catId, diffId, count) {
     var pool = QuestionsData.QUESTION_BANK.filter(function (q) {
-      var catOk = catId === 'all' || q.category === catId;
+      // 'all' (전체 랜덤) excludes 'inverse' so inverse-trig only appears under '역삼각함수'
+      var catOk = catId === 'all' ? q.category !== 'inverse' : q.category === catId;
       var diffOk = diffId === 'all' || q.difficulty === diffId;
       return catOk && diffOk;
     });
