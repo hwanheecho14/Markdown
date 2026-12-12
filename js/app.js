@@ -74,6 +74,7 @@
     els.btnBackspace = document.getElementById('btn-backspace');
     els.btnClear = document.getElementById('btn-clear');
 
+    els.btnSkip = document.getElementById('btn-skip');
     els.btnSubmit = document.getElementById('btn-submit');
     els.keypadDock = document.getElementById('keypad-dock');
     els.quickRow = document.getElementById('quick-row');
@@ -390,7 +391,7 @@
 
     els.questionStage.classList.remove('has-feedback');
     els.feedbackBox.classList.add('hidden');
-    els.feedbackBox.classList.remove('is-correct', 'is-wrong');
+    els.feedbackBox.classList.remove('is-correct', 'is-wrong', 'is-skipped');
 
     // Difficulty badge ('중' / '상')
     var isHard = q.difficulty === 'hard';
@@ -435,6 +436,7 @@
     }
 
     els.keypadDock.classList.remove('is-locked');
+    els.btnSkip.classList.remove('hidden');
     els.btnSubmit.classList.remove('is-next');
     els.btnSubmit.textContent = '정답 확인';
 
@@ -444,16 +446,21 @@
 
   function renderAssembly() {
     var hasTokens = state.tokens.length > 0;
+    var isSkipped = state.checked && state.lastResult && state.lastResult.skipped;
     var formatted = KeypadConfig.formatTokens(state.tokens);
 
-    els.assemblyPlaceholder.classList.toggle('hidden', hasTokens);
-    els.assemblyDisplay.textContent = formatted;
+    els.assemblyPlaceholder.classList.toggle('hidden', hasTokens || isSkipped);
+    els.assemblyDisplay.textContent = isSkipped && !hasTokens ? '스킵함' : formatted;
 
     els.assemblyBox.classList.toggle('has-value', hasTokens && !state.checked);
-    els.assemblyBox.classList.remove('state-correct', 'state-wrong');
+    els.assemblyBox.classList.remove('state-correct', 'state-wrong', 'state-skipped');
 
     if (state.checked && state.lastResult) {
-      els.assemblyBox.classList.add(state.lastResult.isCorrect ? 'state-correct' : 'state-wrong');
+      if (state.lastResult.skipped) {
+        els.assemblyBox.classList.add('state-skipped');
+      } else {
+        els.assemblyBox.classList.add(state.lastResult.isCorrect ? 'state-correct' : 'state-wrong');
+      }
     }
 
     els.btnBackspace.disabled = !hasTokens || state.checked;
@@ -519,7 +526,8 @@
     state.results.push({
       question: q,
       userFormatted: userFormatted + (q.isIntegral ? ' + C' : ''),
-      isCorrect: evalResult.isCorrect
+      isCorrect: evalResult.isCorrect,
+      skipped: false
     });
 
     pulseHaptic();
@@ -528,14 +536,45 @@
     renderFeedback(q, evalResult);
 
     els.keypadDock.classList.add('is-locked');
+    els.btnSkip.classList.add('hidden');
     els.btnSubmit.classList.add('is-next');
+    var isLast = state.currentIndex >= state.questions.length - 1;
+    els.btnSubmit.textContent = isLast ? '결과 보기 →' : '다음 문제 →';
+  }
+
+  function skipCurrentQuestion() {
+    if (state.checked) return;
+    var q = state.questions[state.currentIndex];
+    if (!q) return;
+
+    var skipResult = { isCorrect: false, skipped: true, reason: 'skipped' };
+    state.checked = true;
+    state.lastResult = skipResult;
+    state.answeredCount += 1;
+
+    state.results.push({
+      question: q,
+      userFormatted: '스킵함',
+      isCorrect: false,
+      skipped: true
+    });
+
+    pulseHaptic();
+    renderAssembly();
+    renderHeader();
+    renderFeedback(q, skipResult);
+
+    els.keypadDock.classList.add('is-locked');
+    els.btnSkip.classList.add('hidden');
+    els.btnSubmit.classList.add('is-next');
+    els.btnSubmit.disabled = false;
     var isLast = state.currentIndex >= state.questions.length - 1;
     els.btnSubmit.textContent = isLast ? '결과 보기 →' : '다음 문제 →';
   }
 
   function renderFeedback(question, evalResult) {
     els.questionStage.classList.add('has-feedback');
-    els.feedbackBox.classList.remove('hidden', 'is-correct', 'is-wrong');
+    els.feedbackBox.classList.remove('hidden', 'is-correct', 'is-wrong', 'is-skipped');
 
     var modelDisplay = formatDisplayFormula(question.answer) + (question.isIntegral ? ' + C' : '');
 
@@ -545,6 +584,13 @@
       els.feedbackTitle.textContent = '정답입니다!';
       els.feedbackSub.textContent = evalResult.reason === 'math_equiv' ? '동치 수식·값 인정' : '';
       els.feedbackModelRow.classList.add('hidden');
+    } else if (evalResult.skipped) {
+      els.feedbackBox.classList.add('is-skipped');
+      els.feedbackIcon.textContent = '↷';
+      els.feedbackTitle.textContent = '스킵 — 정답을 확인하세요';
+      els.feedbackSub.textContent = '오답 노트에 자동 저장';
+      els.feedbackModelAnswer.textContent = modelDisplay;
+      els.feedbackModelRow.classList.remove('hidden');
     } else {
       els.feedbackBox.classList.add('is-wrong');
       els.feedbackIcon.textContent = '✕';
@@ -640,10 +686,19 @@
       els.summarySubtitle.textContent = '아래 모범 답안과 풀이를 확인하고 틀린 문제만 다시 풀어보세요.';
     }
 
+    var wrongOnlyCount = wrongItems.filter(function (r) { return !r.skipped; }).length;
+    var skippedCount = wrongItems.filter(function (r) { return r.skipped; }).length;
+
     els.wrongCountPill.classList.toggle('is-perfect', wrongItems.length === 0);
-    els.wrongCountPill.textContent = wrongItems.length === 0
-      ? '오답 0개'
-      : '오답 ' + wrongItems.length + '문제';
+    if (wrongItems.length === 0) {
+      els.wrongCountPill.textContent = '오답 0개';
+    } else if (skippedCount > 0 && wrongOnlyCount > 0) {
+      els.wrongCountPill.textContent = '오답 ' + wrongOnlyCount + ' · 스킵 ' + skippedCount;
+    } else if (skippedCount > 0) {
+      els.wrongCountPill.textContent = '스킵 ' + skippedCount + '문제';
+    } else {
+      els.wrongCountPill.textContent = '오답 ' + wrongOnlyCount + '문제';
+    }
 
     els.wrongList.innerHTML = '';
 
@@ -701,8 +756,10 @@
         compare.className = 'wrong-compare';
 
         var mineCell = document.createElement('div');
-        mineCell.className = 'compare-cell is-mine';
-        mineCell.innerHTML = '<span class="compare-label">내 답안</span>';
+        mineCell.className = item.skipped ? 'compare-cell is-skipped' : 'compare-cell is-mine';
+        mineCell.innerHTML = item.skipped
+          ? '<span class="compare-label">스킵</span>'
+          : '<span class="compare-label">내 답안</span>';
         var mineFormula = document.createElement('span');
         mineFormula.className = 'compare-formula math-font';
         mineFormula.textContent = item.userFormatted;
@@ -746,7 +803,8 @@
         els.wrongList.appendChild(card);
       });
 
-      els.btnRetryWrong.textContent = '틀린 문제만 다시 풀기 (' + wrongItems.length + '문제)';
+      els.btnRetryWrong.textContent = (skippedCount > 0 ? '틀린·스킵 문제 다시 풀기' : '틀린 문제만 다시 풀기') +
+        ' (' + wrongItems.length + '문제)';
       els.btnRetryWrong.classList.remove('hidden');
     }
   }
@@ -777,6 +835,7 @@
 
     els.btnBackspace.addEventListener('click', removeLastToken);
     els.btnClear.addEventListener('click', clearTokens);
+    els.btnSkip.addEventListener('click', skipCurrentQuestion);
     els.btnSubmit.addEventListener('click', handleSubmitOrNext);
 
     els.tabTrig.addEventListener('click', function () {

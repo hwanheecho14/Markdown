@@ -72,6 +72,8 @@
       assert(!seenIds[q.id], 'Duplicate formula id: ' + q.id);
       seenIds[q.id] = true;
       assert(q.difficulty === 'medium' || q.difficulty === 'hard', 'Missing difficulty on ' + q.id);
+      assert(q.prompt.indexOf('치역') === -1 && q.prompt.indexOf('정의역') === -1, 'Range/domain question should be removed: ' + q.id);
+      assert(q.mode !== 'interval', 'Interval range/domain question should be removed: ' + q.id);
       catCounts[q.category] = (catCounts[q.category] || 0) + 1;
 
       var construct = canConstructFromKeypad(q.answer);

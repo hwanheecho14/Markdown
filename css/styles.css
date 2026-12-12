@@ -529,6 +529,11 @@ button {
   border: 1px solid var(--rose-border);
 }
 
+.feedback-box.is-skipped {
+  background: rgba(251, 191, 36, 0.11);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+
 .feedback-header {
   display: flex;
   align-items: center;
@@ -551,6 +556,10 @@ button {
 
 .feedback-box.is-wrong .feedback-title {
   color: var(--rose-400);
+}
+
+.feedback-box.is-skipped .feedback-title {
+  color: var(--amber-400);
 }
 
 .feedback-sub {
@@ -677,6 +686,17 @@ button {
   animation: shakeX 0.3s ease;
 }
 
+.assembly-box.state-skipped {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.assembly-box.state-correct .assembly-cursor,
+.assembly-box.state-wrong .assembly-cursor,
+.assembly-box.state-skipped .assembly-cursor {
+  display: none;
+}
+
 @keyframes shakeX {
   0%, 100% { transform: translateX(0); }
   22% { transform: translateX(-5px); }
@@ -781,12 +801,36 @@ button {
   cursor: default;
 }
 
-/* ==================== 4. 정답 확인 / 다음 문제 버튼 ==================== */
+/* ==================== 4. 스킵 / 정답 확인 / 다음 문제 버튼 ==================== */
 .action-section {
   flex-shrink: 0;
+  display: flex;
+  gap: 7px;
+}
+
+.skip-cta {
+  flex: 0 0 auto;
+  height: 42px;
+  padding: 0 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: #cbd5e1;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 0.09s ease, background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.skip-cta:active {
+  transform: scale(0.96);
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--amber-400);
 }
 
 .primary-cta {
+  flex: 1;
   width: 100%;
   height: 42px;
   border-radius: var(--radius-md);
@@ -977,9 +1021,18 @@ button {
     height: 44px;
   }
 
-  .primary-cta {
+  .primary-cta,
+  .skip-cta {
     height: 38px;
+  }
+
+  .primary-cta {
     font-size: 0.88rem;
+  }
+
+  .skip-cta {
+    font-size: 0.78rem;
+    padding: 0 11px;
   }
 
   .keypad-dock {
@@ -1242,6 +1295,11 @@ button {
   border: 1px solid rgba(251, 113, 133, 0.25);
 }
 
+.compare-cell.is-skipped {
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+
 .compare-cell.is-ans {
   background: var(--emerald-bg);
   border: 1px solid rgba(52, 211, 153, 0.25);
@@ -1254,6 +1312,10 @@ button {
 
 .compare-cell.is-mine .compare-label {
   color: var(--rose-400);
+}
+
+.compare-cell.is-skipped .compare-label {
+  color: var(--amber-400);
 }
 
 .compare-cell.is-ans .compare-label {
