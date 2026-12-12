@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>미적분학 삼각함수 공식 퀴즈</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ==================== 1. 고정 상단 대시보드 ==================== -->
+    <header class="top-header" role="banner">
+      <div class="status-row">
+        <div class="progress-info">
+          <span class="app-brand" aria-label="미적분학 삼각함수 퀴즈">∫ TrigQuiz</span>
+          <span id="retry-badge" class="retry-badge hidden">오답 복습</span>
+          <span id="progress-text" class="progress-count">1 / 10</span>
+        </div>
+        <div class="accuracy-info">
+          <span class="accuracy-label">정답률</span>
+          <span id="accuracy-value" class="accuracy-pill">-</span>
+        </div>
+      </div>
+
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-wrap">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+
+      <nav class="category-bar" id="category-bar" aria-label="공식 카테고리 필터"></nav>
+    </header>
+
+    <!-- ==================== 2. 퀴즈 화면 (문제 + 조립창 + 키패드) ==================== -->
+    <main id="quiz-view" class="quiz-view">
+      <!-- 문제 출제 및 피드백 카드 -->
+      <section class="question-stage" id="question-stage" aria-live="polite">
+        <div class="question-card" id="question-card">
+          <div class="question-meta">
+            <span id="question-cat-tag" class="cat-tag">미분</span>
+            <span id="question-sublabel" class="sublabel-text">삼각함수 미분</span>
+            <span id="question-condition" class="condition-chip hidden"></span>
+          </div>
+
+          <div class="question-body">
+            <div id="question-prompt" class="question-formula math-font">d/dx (sec x) = ?</div>
+            <div id="question-format-hint" class="format-hint hidden"></div>
+          </div>
+        </div>
+
+        <!-- 정답/오답 피드백 배너 -->
+        <div id="feedback-box" class="feedback-box hidden" role="status">
+          <div class="feedback-header">
+            <span id="feedback-icon" class="feedback-icon" aria-hidden="true"></span>
+            <span id="feedback-title" class="feedback-title"></span>
+            <span id="feedback-sub" class="feedback-sub"></span>
+          </div>
+          <div id="feedback-model-row" class="feedback-model-row hidden">
+            <span class="model-label">정답</span>
+            <span id="feedback-model-answer" class="model-answer math-font"></span>
+          </div>
+          <div id="feedback-tip" class="feedback-tip"></div>
+        </div>
+      </section>
+
+      <!-- 수식 조립창 (네이티브 키보드 완전 차단 — input 요소 미사용) -->
+      <section class="assembly-section" aria-label="수식 입력창">
+        <div id="assembly-box" class="assembly-box">
+          <div id="assembly-scroll" class="assembly-scroll">
+            <span id="assembly-display" class="assembly-display math-font"></span>
+            <span id="assembly-cursor" class="assembly-cursor" aria-hidden="true"></span>
+            <span id="assembly-placeholder" class="assembly-placeholder">아래 키패드로 공식을 조립하세요</span>
+          </div>
+          <span id="integral-c-badge" class="integral-c-badge math-font hidden">+ C</span>
+        </div>
+
+        <div class="assembly-controls">
+          <button type="button" id="btn-backspace" class="ctrl-btn ctrl-backspace" aria-label="마지막 토큰 지우기" title="지우기">
+            <span aria-hidden="true">⌫</span>
+          </button>
+          <button type="button" id="btn-clear" class="ctrl-btn ctrl-clear" aria-label="전체 초기화" title="전체 초기화">
+            C
+          </button>
+        </div>
+      </section>
+
+      <!-- 정답 확인 / 다음 문제 CTA -->
+      <section class="action-section">
+        <button type="button" id="btn-submit" class="primary-cta" disabled>
+          정답 확인
+        </button>
+      </section>
+
+      <!-- 하단 고정 전용 수식 키패드 -->
+      <section class="keypad-dock" id="keypad-dock" aria-label="전용 수학 키패드">
+        <!-- 자주 쓰는 기호 고정 퀵 열 -->
+        <div class="quick-row" id="quick-row" role="group" aria-label="자주 쓰는 기호"></div>
+
+        <!-- 탭 전환 바 -->
+        <div class="keypad-tabs" role="tablist" aria-label="키패드 탭">
+          <button type="button" class="tab-btn is-active" id="tab-trig" data-tab="trig" role="tab" aria-selected="true">
+            삼각·역삼각
+          </button>
+          <button type="button" class="tab-btn" id="tab-symbols" data-tab="symbols" role="tab" aria-selected="false">
+            기호·연산·숫자
+          </button>
+        </div>
+
+        <!-- 탭 그리드 영역 -->
+        <div class="keypad-grid-wrap">
+          <div class="keypad-grid grid-trig" id="grid-trig" role="tabpanel" aria-labelledby="tab-trig"></div>
+          <div class="keypad-grid grid-symbols hidden" id="grid-symbols" role="tabpanel" aria-labelledby="tab-symbols"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== 3. 10문제 완료 결과 화면 ==================== -->
+    <main id="summary-view" class="summary-view hidden" aria-live="polite">
+      <div class="summary-hero">
+        <div class="score-ring-wrap">
+          <svg class="score-ring" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="score-ring-bg" cx="50" cy="50" r="42"></circle>
+            <circle id="score-ring-fg" class="score-ring-fg" cx="50" cy="50" r="42"></circle>
+          </svg>
+          <div class="score-ring-text">
+            <div id="summary-score" class="summary-score">8 / 10</div>
+            <div id="summary-rate" class="summary-rate">80%</div>
+          </div>
+        </div>
+
+        <div class="summary-headline">
+          <h1 id="summary-title" class="summary-title">라운드 완료!</h1>
+          <p id="summary-subtitle" class="summary-subtitle"></p>
+        </div>
+      </div>
+
+      <div class="summary-list-header">
+        <span id="wrong-list-heading" class="list-heading">틀린 문제 복습</span>
+        <span id="wrong-count-pill" class="wrong-count-pill"></span>
+      </div>
+
+      <div id="wrong-list" class="wrong-list"></div>
+
+      <div class="summary-actions">
+        <button type="button" id="btn-retry-wrong" class="summary-btn btn-retry hidden">
+          틀린 문제만 다시 풀기
+        </button>
+        <button type="button" id="btn-new-round" class="summary-btn btn-new">
+          새 10문제 시작
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <script defer src="js/keypad-config.js"></script>
+  <script defer src="js/questions.js"></script>
+  <script defer src="js/evaluator.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
