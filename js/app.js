@@ -3,6 +3,7 @@
 
   var KeypadConfig = root.TrigQuiz.KeypadConfig;
   var QuestionsData = root.TrigQuiz.Questions;
+  var PracticeData = root.TrigQuiz.Practice;
   var Evaluator = root.TrigQuiz.Evaluator;
 
   var ROUND_SIZE = 10;
@@ -15,7 +16,9 @@
   // Application State
   // =========================================================================
   var state = {
-    category: 'all',
+    quizMode: 'formula',  // 'formula' | 'practice' | 'mixed'
+    difficulty: 'all',    // 'all' | 'medium' | 'hard'
+    category: 'all',      // 'all' | 'identities' | 'inverse' | 'derivatives' | 'integrals'
     isRetryMode: false,
     questions: [],
     currentIndex: 0,
@@ -25,7 +28,7 @@
     checked: false,
     lastResult: null,
     results: [], // { question, userFormatted, isCorrect }
-    activeTab: 'trig'
+    activeTab: 'trig'     // 'trig' | 'numbers'
   };
 
   // =========================================================================
@@ -39,11 +42,15 @@
     els.accuracyValue = document.getElementById('accuracy-value');
     els.progressBarWrap = document.getElementById('progress-bar-wrap');
     els.progressFill = document.getElementById('progress-fill');
+    els.modeBar = document.getElementById('mode-bar');
+    els.difficultyBar = document.getElementById('difficulty-bar');
     els.categoryBar = document.getElementById('category-bar');
 
     els.quizView = document.getElementById('quiz-view');
     els.questionStage = document.getElementById('question-stage');
     els.questionCard = document.getElementById('question-card');
+    els.questionDiffBadge = document.getElementById('question-diff-badge');
+    els.questionTypeTag = document.getElementById('question-type-tag');
     els.questionCatTag = document.getElementById('question-cat-tag');
     els.questionSublabel = document.getElementById('question-sublabel');
     els.questionCondition = document.getElementById('question-condition');
@@ -57,6 +64,7 @@
     els.feedbackModelRow = document.getElementById('feedback-model-row');
     els.feedbackModelAnswer = document.getElementById('feedback-model-answer');
     els.feedbackTip = document.getElementById('feedback-tip');
+    els.feedbackSteps = document.getElementById('feedback-steps');
 
     els.assemblyBox = document.getElementById('assembly-box');
     els.assemblyScroll = document.getElementById('assembly-scroll');
@@ -70,9 +78,9 @@
     els.keypadDock = document.getElementById('keypad-dock');
     els.quickRow = document.getElementById('quick-row');
     els.tabTrig = document.getElementById('tab-trig');
-    els.tabSymbols = document.getElementById('tab-symbols');
+    els.tabNumbers = document.getElementById('tab-numbers');
     els.gridTrig = document.getElementById('grid-trig');
-    els.gridSymbols = document.getElementById('grid-symbols');
+    els.gridNumbers = document.getElementById('grid-numbers');
 
     els.summaryView = document.getElementById('summary-view');
     els.scoreRingFg = document.getElementById('score-ring-fg');
@@ -87,7 +95,7 @@
   }
 
   // =========================================================================
-  // Utilities
+  // Utilities & Safe Math HTML Formatting
   // =========================================================================
   function shuffle(array) {
     var copy = array.slice();
@@ -102,6 +110,59 @@
 
   function formatDisplayFormula(str) {
     return String(str || '').replace(/-/g, '−');
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /**
+   * Formats definite integral bounds like "∫₀^(π/2)", "∫_(π/6)^(π/3)", "∫₀ᵃ", "∫₀¹"
+   * into stacked textbook-style limits while safely escaping all text.
+   */
+  function renderPromptToElement(el, rawPrompt) {
+    var display = formatDisplayFormula(rawPrompt);
+    // Pattern 1: ∫_(lo)^(hi) or ∫_lo^(hi) or ∫_lo^hi
+    var m1 = display.match(/^∫_(\([^)]+\)|[^\s^]+)\^(\([^)]+\)|[^\s]+)\s*(.*)$/);
+    if (m1) {
+      var lo = m1[1].replace(/^\((.*)\)$/, '$1');
+      var hi = m1[2].replace(/^\((.*)\)$/, '$1');
+      var rest = m1[3];
+      el.innerHTML =
+        '<span class="int-op"><span class="int-sym">∫</span><span class="int-limits"><span>' +
+        escapeHtml(hi) + '</span><span>' + escapeHtml(lo) + '</span></span></span>' +
+        escapeHtml(rest);
+      return;
+    }
+
+    // Pattern 2: ∫₀^(hi) or ∫₀^hi
+    var m2 = display.match(/^∫₀\^(\([^)]+\)|[^\s]+)\s*(.*)$/);
+    if (m2) {
+      var hi2 = m2[1].replace(/^\((.*)\)$/, '$1');
+      var rest2 = m2[2];
+      el.innerHTML =
+        '<span class="int-op"><span class="int-sym">∫</span><span class="int-limits"><span>' +
+        escapeHtml(hi2) + '</span><span>0</span></span></span>' +
+        escapeHtml(rest2);
+      return;
+    }
+
+    // Pattern 3: ∫₀ᵃ or ∫₀¹
+    var m3 = display.match(/^∫₀([ᵃ¹²³])\s*(.*)$/);
+    if (m3) {
+      var hiMap = { 'ᵃ': 'a', '¹': '1', '²': '2', '³': '3' };
+      el.innerHTML =
+        '<span class="int-op"><span class="int-sym">∫</span><span class="int-limits"><span>' +
+        escapeHtml(hiMap[m3[1]] || m3[1]) + '</span><span>0</span></span></span>' +
+        escapeHtml(m3[2]);
+      return;
+    }
+
+    el.textContent = display;
   }
 
   function pulseHaptic() {
@@ -166,9 +227,9 @@
       els.gridTrig.appendChild(createKeyButton(k));
     });
 
-    els.gridSymbols.innerHTML = '';
-    KeypadConfig.SYMBOL_KEYS.forEach(function (k) {
-      els.gridSymbols.appendChild(createKeyButton(k));
+    els.gridNumbers.innerHTML = '';
+    KeypadConfig.NUMBER_KEYS.forEach(function (k) {
+      els.gridNumbers.appendChild(createKeyButton(k));
     });
   }
 
@@ -177,16 +238,36 @@
     var isTrig = tabName === 'trig';
     els.tabTrig.classList.toggle('is-active', isTrig);
     els.tabTrig.setAttribute('aria-selected', String(isTrig));
-    els.tabSymbols.classList.toggle('is-active', !isTrig);
-    els.tabSymbols.setAttribute('aria-selected', String(!isTrig));
+    els.tabNumbers.classList.toggle('is-active', !isTrig);
+    els.tabNumbers.setAttribute('aria-selected', String(!isTrig));
 
     els.gridTrig.classList.toggle('hidden', !isTrig);
-    els.gridSymbols.classList.toggle('hidden', isTrig);
+    els.gridNumbers.classList.toggle('hidden', isTrig);
   }
 
   // =========================================================================
-  // Round Lifecycle
+  // Filter Selection & Question Pool Assembly
   // =========================================================================
+  function selectMode(modeId) {
+    if (state.quizMode === modeId) return;
+    state.quizMode = modeId;
+    var btns = els.modeBar.querySelectorAll('.seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('is-active', btns[i].dataset.mode === modeId);
+    }
+    startNewRound();
+  }
+
+  function selectDifficulty(diffId) {
+    if (state.difficulty === diffId) return;
+    state.difficulty = diffId;
+    var btns = els.difficultyBar.querySelectorAll('.seg-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('is-active', btns[i].dataset.difficulty === diffId);
+    }
+    startNewRound();
+  }
+
   function selectCategory(catId) {
     state.category = catId;
     var chips = els.categoryBar.querySelectorAll('.cat-chip');
@@ -196,20 +277,44 @@
     startNewRound();
   }
 
-  function pickQuestionsForCategory(catId) {
-    var pool = catId === 'all'
-      ? QuestionsData.QUESTION_BANK
-      : QuestionsData.QUESTION_BANK.filter(function (q) {
-          return q.category === catId;
-        });
+  function pickFormulaQuestions(catId, diffId, count) {
+    var pool = QuestionsData.QUESTION_BANK.filter(function (q) {
+      var catOk = catId === 'all' || q.category === catId;
+      var diffOk = diffId === 'all' || q.difficulty === diffId;
+      return catOk && diffOk;
+    });
+    return shuffle(pool).slice(0, Math.min(count, pool.length));
+  }
 
-    var shuffled = shuffle(pool);
-    return shuffled.slice(0, Math.min(ROUND_SIZE, shuffled.length));
+  function pickQuestionsForSession() {
+    var cat = state.category;
+    var diff = state.difficulty;
+
+    if (state.quizMode === 'formula') {
+      var formulas = pickFormulaQuestions(cat, diff, ROUND_SIZE);
+      // If a narrow (category + hard) formula slice has < 10 items, gracefully show all matching formulas
+      return formulas;
+    }
+
+    if (state.quizMode === 'practice') {
+      return PracticeData.generatePracticeSet(cat, diff, ROUND_SIZE);
+    }
+
+    // 'mixed' mode: 5 formula + 5 practice (auto-rebalancing if either side has fewer than 5)
+    var half = Math.floor(ROUND_SIZE / 2);
+    var fPart = pickFormulaQuestions(cat, diff, half);
+    var pNeed = ROUND_SIZE - fPart.length;
+    var pPart = PracticeData.generatePracticeSet(cat, diff, pNeed);
+    if (fPart.length + pPart.length < ROUND_SIZE) {
+      var extraF = pickFormulaQuestions(cat, diff, ROUND_SIZE - pPart.length);
+      fPart = extraF;
+    }
+    return shuffle(fPart.concat(pPart)).slice(0, ROUND_SIZE);
   }
 
   function startNewRound() {
     state.isRetryMode = false;
-    state.questions = pickQuestionsForCategory(state.category);
+    state.questions = pickQuestionsForSession();
     resetRoundProgress();
   }
 
@@ -279,7 +384,6 @@
     state.checked = false;
     state.lastResult = null;
 
-    // Re-trigger subtle card entrance animation
     els.questionCard.style.animation = 'none';
     void els.questionCard.offsetWidth;
     els.questionCard.style.animation = '';
@@ -287,6 +391,17 @@
     els.questionStage.classList.remove('has-feedback');
     els.feedbackBox.classList.add('hidden');
     els.feedbackBox.classList.remove('is-correct', 'is-wrong');
+
+    // Difficulty badge ('중' / '상')
+    var isHard = q.difficulty === 'hard';
+    els.questionDiffBadge.textContent = isHard ? '상' : '중';
+    els.questionDiffBadge.classList.toggle('is-hard', isHard);
+    els.questionDiffBadge.classList.toggle('is-medium', !isHard);
+
+    // Quiz type tag ('실전' / '공식')
+    var isPractice = q.quizType === 'practice';
+    els.questionTypeTag.textContent = isPractice ? '실전' : '공식';
+    els.questionTypeTag.classList.toggle('is-practice', isPractice);
 
     els.questionCatTag.textContent = CATEGORY_LABELS[q.category] || q.category;
     els.questionSublabel.textContent = q.sublabel || '';
@@ -298,7 +413,7 @@
       els.questionCondition.classList.add('hidden');
     }
 
-    els.questionPrompt.textContent = formatDisplayFormula(q.prompt);
+    renderPromptToElement(els.questionPrompt, q.prompt);
 
     if (q.formatHint) {
       els.questionFormatHint.textContent = q.formatHint;
@@ -308,10 +423,13 @@
     }
 
     els.integralCBadge.classList.toggle('hidden', !q.isIntegral);
+    els.assemblyPlaceholder.textContent = isPractice
+      ? '숫자·연산 키패드로 계산 값을 입력하세요'
+      : '아래 키패드로 공식을 조립하세요';
 
-    // Smart tab ergonomics: interval questions need [, ], ',', π, 0 immediately
-    if (q.mode === 'interval') {
-      setActiveTab('symbols');
+    // Smart tab auto-selection: numeric practice & interval questions -> numbers tab; formulas -> trig tab
+    if (q.mode === 'numeric' || q.mode === 'interval') {
+      setActiveTab('numbers');
     } else {
       setActiveTab('trig');
     }
@@ -347,7 +465,6 @@
       els.btnSubmit.disabled = false;
     }
 
-    // Keep latest token visible in horizontal overflow
     els.assemblyScroll.scrollLeft = els.assemblyScroll.scrollWidth;
   }
 
@@ -376,7 +493,7 @@
   }
 
   // =========================================================================
-  // Answer Submission & Feedback
+  // Answer Submission & Feedback (with Step-by-Step Solution)
   // =========================================================================
   function handleSubmitOrNext() {
     if (!state.checked) {
@@ -426,15 +543,16 @@
       els.feedbackBox.classList.add('is-correct');
       els.feedbackIcon.textContent = '✓';
       els.feedbackTitle.textContent = '정답입니다!';
-      els.feedbackSub.textContent = evalResult.reason === 'math_equiv' ? '동치 수식 인정' : '';
+      els.feedbackSub.textContent = evalResult.reason === 'math_equiv' ? '동치 수식·값 인정' : '';
       els.feedbackModelRow.classList.add('hidden');
-      els.feedbackTip.textContent = '💡 ' + question.tip;
     } else {
       els.feedbackBox.classList.add('is-wrong');
       els.feedbackIcon.textContent = '✕';
       els.feedbackTitle.textContent = '오답입니다';
 
-      if (evalResult.reason === 'form_forbidden' || evalResult.reason === 'form_missing') {
+      if (evalResult.reason === 'must_evaluate') {
+        els.feedbackSub.textContent = '삼각함수를 계산한 최종 값을 입력하세요';
+      } else if (evalResult.reason === 'form_forbidden' || evalResult.reason === 'form_missing') {
         els.feedbackSub.textContent = '공식 변형 형태로 입력해 주세요';
       } else if (evalResult.reason === 'syntax' || evalResult.reason === 'interval_syntax') {
         els.feedbackSub.textContent = '수식 괄호·형식을 확인해 주세요';
@@ -444,10 +562,32 @@
 
       els.feedbackModelAnswer.textContent = modelDisplay;
       els.feedbackModelRow.classList.remove('hidden');
-      els.feedbackTip.textContent = '💡 ' + question.tip;
     }
 
-    // Ensure feedback card is scrolled into view on compact viewports
+    // Practice questions display step-by-step solution (대입식 -> 중간 계산 -> 최종 값)
+    if (question.steps && question.steps.length > 0) {
+      els.feedbackTip.classList.add('hidden');
+      els.feedbackSteps.innerHTML = '';
+      question.steps.forEach(function (stepText, idx) {
+        var li = document.createElement('li');
+        li.className = 'feedback-step-item';
+        var numSpan = document.createElement('span');
+        numSpan.className = 'step-num';
+        numSpan.textContent = String(idx + 1);
+        var txtSpan = document.createElement('span');
+        txtSpan.className = 'step-text';
+        txtSpan.textContent = formatDisplayFormula(stepText);
+        li.appendChild(numSpan);
+        li.appendChild(txtSpan);
+        els.feedbackSteps.appendChild(li);
+      });
+      els.feedbackSteps.classList.remove('hidden');
+    } else {
+      els.feedbackSteps.classList.add('hidden');
+      els.feedbackTip.textContent = '💡 ' + (question.tip || '');
+      els.feedbackTip.classList.toggle('hidden', !question.tip);
+    }
+
     els.questionStage.scrollTop = els.questionStage.scrollHeight;
   }
 
@@ -476,7 +616,6 @@
     els.summaryScore.textContent = correct + ' / ' + total;
     els.summaryRate.textContent = rate + '%';
 
-    // Animate SVG progress ring (r=42 -> circumference ~ 263.89)
     var circumference = 2 * Math.PI * 42;
     var targetOffset = circumference * (1 - rate / 100);
     els.scoreRingFg.style.strokeDashoffset = String(circumference);
@@ -489,16 +628,16 @@
 
     if (rate === 100) {
       els.summaryTitle.textContent = '완벽해요! 만점 달성';
-      els.summarySubtitle.textContent = '이번 세트의 모든 삼각함수 공식을 정확히 암기하셨습니다.';
+      els.summarySubtitle.textContent = '이번 세트의 모든 문제를 정확히 풀어냈습니다.';
     } else if (rate >= 80) {
       els.summaryTitle.textContent = '훌륭한 실력이에요!';
-      els.summarySubtitle.textContent = '틀린 ' + wrongItems.length + '개 공식만 한 번 더 점검하면 완벽해집니다.';
+      els.summarySubtitle.textContent = '틀린 ' + wrongItems.length + '문제만 한 번 더 점검하면 완벽해집니다.';
     } else if (rate >= 50) {
       els.summaryTitle.textContent = '좋은 흐름이에요!';
-      els.summarySubtitle.textContent = '헷갈린 공식을 오답 노트로 바로 복습해 보세요.';
+      els.summarySubtitle.textContent = '헷갈린 공식·풀이를 오답 노트로 바로 복습해 보세요.';
     } else {
-      els.summaryTitle.textContent = '반복 암기가 핵심!';
-      els.summarySubtitle.textContent = '아래 모범 답안과 팁을 확인하고 틀린 문제만 다시 풀어보세요.';
+      els.summaryTitle.textContent = '반복 학습이 핵심!';
+      els.summarySubtitle.textContent = '아래 모범 답안과 풀이를 확인하고 틀린 문제만 다시 풀어보세요.';
     }
 
     els.wrongCountPill.classList.toggle('is-perfect', wrongItems.length === 0);
@@ -527,16 +666,36 @@
         var topRow = document.createElement('div');
         topRow.className = 'wrong-item-q';
 
+        var promptWrap = document.createElement('div');
+        promptWrap.className = 'wrong-prompt-wrap';
+
         var promptEl = document.createElement('div');
         promptEl.className = 'wrong-prompt math-font';
-        promptEl.textContent = formatDisplayFormula(q.prompt);
+        renderPromptToElement(promptEl, q.prompt);
+        promptWrap.appendChild(promptEl);
+
+        if (q.condition) {
+          var condEl = document.createElement('div');
+          condEl.className = 'wrong-cond math-font';
+          condEl.textContent = formatDisplayFormula(q.condition);
+          promptWrap.appendChild(condEl);
+        }
+
+        var badges = document.createElement('div');
+        badges.className = 'wrong-badges';
+
+        var diffEl = document.createElement('span');
+        diffEl.className = 'diff-badge ' + (q.difficulty === 'hard' ? 'is-hard' : 'is-medium');
+        diffEl.textContent = q.difficulty === 'hard' ? '상' : '중';
+        badges.appendChild(diffEl);
 
         var catEl = document.createElement('span');
         catEl.className = 'wrong-cat';
         catEl.textContent = q.sublabel || CATEGORY_LABELS[q.category];
+        badges.appendChild(catEl);
 
-        topRow.appendChild(promptEl);
-        topRow.appendChild(catEl);
+        topRow.appendChild(promptWrap);
+        topRow.appendChild(badges);
 
         var compare = document.createElement('div');
         compare.className = 'wrong-compare';
@@ -560,13 +719,30 @@
         compare.appendChild(mineCell);
         compare.appendChild(ansCell);
 
-        var tipEl = document.createElement('div');
-        tipEl.className = 'wrong-item-tip';
-        tipEl.textContent = '💡 ' + q.tip;
-
         card.appendChild(topRow);
         card.appendChild(compare);
-        card.appendChild(tipEl);
+
+        if (q.steps && q.steps.length > 0) {
+          var stepList = document.createElement('ol');
+          stepList.className = 'feedback-steps';
+          q.steps.forEach(function (st, idx) {
+            var li = document.createElement('li');
+            li.className = 'feedback-step-item';
+            li.innerHTML = '<span class="step-num">' + (idx + 1) + '</span>';
+            var sp = document.createElement('span');
+            sp.className = 'step-text';
+            sp.textContent = formatDisplayFormula(st);
+            li.appendChild(sp);
+            stepList.appendChild(li);
+          });
+          card.appendChild(stepList);
+        } else if (q.tip) {
+          var tipEl = document.createElement('div');
+          tipEl.className = 'wrong-item-tip';
+          tipEl.textContent = '💡 ' + q.tip;
+          card.appendChild(tipEl);
+        }
+
         els.wrongList.appendChild(card);
       });
 
@@ -579,6 +755,26 @@
   // Event Wiring & Bootstrap
   // =========================================================================
   function bindEvents() {
+    var modeBtns = els.modeBar.querySelectorAll('.seg-btn');
+    for (var i = 0; i < modeBtns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          pulseHaptic();
+          selectMode(btn.dataset.mode);
+        });
+      })(modeBtns[i]);
+    }
+
+    var diffBtns = els.difficultyBar.querySelectorAll('.seg-btn');
+    for (var j = 0; j < diffBtns.length; j++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          pulseHaptic();
+          selectDifficulty(btn.dataset.difficulty);
+        });
+      })(diffBtns[j]);
+    }
+
     els.btnBackspace.addEventListener('click', removeLastToken);
     els.btnClear.addEventListener('click', clearTokens);
     els.btnSubmit.addEventListener('click', handleSubmitOrNext);
@@ -588,9 +784,9 @@
       setActiveTab('trig');
     });
 
-    els.tabSymbols.addEventListener('click', function () {
+    els.tabNumbers.addEventListener('click', function () {
       pulseHaptic();
-      setActiveTab('symbols');
+      setActiveTab('numbers');
     });
 
     els.btnRetryWrong.addEventListener('click', function () {

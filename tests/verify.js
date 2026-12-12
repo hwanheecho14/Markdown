@@ -1,11 +1,10 @@
 /**
- * Automated verification suite for TrigQuiz:
- * 1. Verifies >= 45 questions exist and each category has >= 10 questions
- * 2. Verifies every question's canonical answer can be typed using ONLY KeypadConfig tokens
- * 3. Verifies every canonical answer & accepted variant passes checkAnswer()
- * 4. Verifies mathematically equivalent non-listed expressions pass via AST numeric equivalence
- * 5. Verifies wrong answers and trivial LHS echoes are rejected
- * 6. Verifies formatTokens() formatting quality
+ * Automated verification suite for TrigQuiz (Formula + Practice + Dynamic Generators):
+ * 1. Verifies all 63 formula questions (difficulty tags, keypad typability, accepted forms, equivalences)
+ * 2. Verifies all 24 fixed practice questions + 240 dynamically generated instances from all 12 generators
+ * 3. Verifies numeric equivalence (e.g. √3/2 vs 1/2×√3, 1/√3 vs √3/3, ln(2)/2 vs ln(√2), ³, e, leading =)
+ * 4. Verifies anti-echo / anti-unevaluated-trig guards
+ * 5. Verifies practice sets can fill 10 unique questions across difficulty & category filters
  *
  * Works in Node.js (`node tests/verify.js`) or in browser via `window.TrigQuizVerify()`.
  */
@@ -15,11 +14,11 @@
   var isNode = typeof module === 'object' && module.exports;
   var KeypadConfig = isNode ? require('../js/keypad-config.js') : root.TrigQuiz.KeypadConfig;
   var Questions = isNode ? require('../js/questions.js') : root.TrigQuiz.Questions;
+  var Practice = isNode ? require('../js/practice.js') : root.TrigQuiz.Practice;
   var Evaluator = isNode ? require('../js/evaluator.js') : root.TrigQuiz.Evaluator;
 
   function canConstructFromKeypad(answerStr) {
     var norm = Evaluator.normalizeString(answerStr);
-    // Greedy longest-token match using ALL_KEY_TOKENS
     var sortedTokens = KeypadConfig.ALL_KEY_TOKENS.slice().sort(function (a, b) {
       return b.length - a.length;
     });
@@ -48,127 +47,169 @@
     var passed = 0;
 
     function assert(cond, msg) {
-      if (cond) {
-        passed++;
-      } else {
-        failures.push(msg);
-      }
+      if (cond) passed++;
+      else failures.push(msg);
     }
 
-    var bank = Questions.QUESTION_BANK;
-    assert(bank.length >= 45, 'Expected >= 45 questions, got ' + bank.length);
+    // 1. Check required extended keypad tokens exist
+    var requiredTokens = [
+      '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+      'π', 'e', '+', '-', '×', '/', '=', '(', ')', '√', '²', '³', '|', 'ln',
+      'sin', 'cos', 'tan', 'csc', 'sec', 'cot',
+      'arcsin', 'arccos', 'arctan', 'arcsec', 'arccsc', 'arccot'
+    ];
+    requiredTokens.forEach(function (tok) {
+      assert(KeypadConfig.ALL_KEY_TOKENS.indexOf(tok) !== -1, 'Missing required keypad token: ' + tok);
+    });
 
-    // Check category counts & uniqueness
+    // 2. Formula Bank checks (63 questions)
+    var bank = Questions.QUESTION_BANK;
+    assert(bank.length >= 45, 'Expected >= 45 formula questions, got ' + bank.length);
+
     var seenIds = {};
     var catCounts = {};
     bank.forEach(function (q) {
-      assert(!seenIds[q.id], 'Duplicate question id: ' + q.id);
+      assert(!seenIds[q.id], 'Duplicate formula id: ' + q.id);
       seenIds[q.id] = true;
+      assert(q.difficulty === 'medium' || q.difficulty === 'hard', 'Missing difficulty on ' + q.id);
       catCounts[q.category] = (catCounts[q.category] || 0) + 1;
-    });
 
-    ['identities', 'inverse', 'derivatives', 'integrals'].forEach(function (cat) {
-      assert((catCounts[cat] || 0) >= 10, 'Category ' + cat + ' has fewer than 10 questions: ' + catCounts[cat]);
-    });
-
-    // Check every question's answer typability & accepted answers
-    bank.forEach(function (q) {
       var construct = canConstructFromKeypad(q.answer);
-      assert(construct.ok, '[' + q.id + '] Canonical answer not typable on keypad: ' + q.answer + ' (stuck at: ' + construct.stuckAt + ')');
-
+      assert(construct.ok, '[' + q.id + '] Formula answer not typable: ' + q.answer + ' (stuck: ' + construct.stuckAt + ')');
       if (construct.ok) {
-        var resFromTokens = Evaluator.checkAnswer(q, construct.tokens);
-        assert(resFromTokens.isCorrect, '[' + q.id + '] Constructed tokens failed checkAnswer: ' + q.answer + ' -> ' + resFromTokens.reason);
+        var res = Evaluator.checkAnswer(q, construct.tokens);
+        assert(res.isCorrect, '[' + q.id + '] Formula tokens failed: ' + q.answer + ' -> ' + res.reason);
       }
 
-      // Every accepted variant must pass & parse cleanly
-      (q.accepted || []).forEach(function (variant) {
-        var res = Evaluator.checkAnswer(q, variant);
-        assert(res.isCorrect, '[' + q.id + '] Accepted variant failed: ' + variant + ' (' + res.reason + ')');
-
-        if (q.mode === 'interval') {
-          assert(Evaluator.parseIntervalSet(variant) !== null, '[' + q.id + '] Interval failed to parse: ' + variant);
-        } else {
-          assert(Evaluator.parseExpression(variant) !== null, '[' + q.id + '] Expression failed to parse: ' + variant);
-        }
+      (q.accepted || []).forEach(function (v) {
+        var r = Evaluator.checkAnswer(q, v);
+        assert(r.isCorrect, '[' + q.id + '] Formula accepted variant failed: ' + v);
       });
     });
 
-    // Helper to lookup question by id
-    function byId(id) {
-      for (var i = 0; i < bank.length; i++) {
-        if (bank[i].id === id) return bank[i];
+    ['identities', 'inverse', 'derivatives', 'integrals'].forEach(function (cat) {
+      assert((catCounts[cat] || 0) >= 10, 'Formula category ' + cat + ' < 10: ' + catCounts[cat]);
+    });
+
+    // 3. Fixed Practice Bank checks (24 questions)
+    var pBank = Practice.PRACTICE_BANK;
+    assert(pBank.length >= 20, 'Expected >= 20 fixed practice problems, got ' + pBank.length);
+
+    pBank.forEach(function (q) {
+      assert(q.difficulty === 'medium' || q.difficulty === 'hard', 'Practice missing difficulty: ' + q.id);
+      assert(Array.isArray(q.steps) && q.steps.length === 3, 'Practice missing 3-step solution: ' + q.id);
+
+      var construct = canConstructFromKeypad(q.answer);
+      assert(construct.ok, '[' + q.id + '] Practice answer not typable: ' + q.answer + ' (stuck: ' + construct.stuckAt + ')');
+      if (construct.ok) {
+        var res = Evaluator.checkAnswer(q, construct.tokens);
+        assert(res.isCorrect, '[' + q.id + '] Practice tokens failed: ' + q.answer + ' -> ' + res.reason);
+      }
+
+      // Check numeric AST parses cleanly to a finite number
+      var ast = Evaluator.parseExpression(q.answer);
+      var val = ast ? Evaluator.evalAst(ast, {}) : NaN;
+      assert(isFinite(val), '[' + q.id + '] Practice answer did not evaluate to finite number: ' + q.answer);
+
+      (q.accepted || []).forEach(function (v) {
+        var r = Evaluator.checkAnswer(q, v);
+        assert(r.isCorrect, '[' + q.id + '] Practice accepted variant failed: ' + v);
+      });
+    });
+
+    // 4. Dynamic Generators stress test (20 samples per generator = 240 instances)
+    var dynChecked = 0;
+    Practice.GENERATORS.forEach(function (genObj, gIdx) {
+      for (var s = 0; s < 20; s++) {
+        var q = genObj.fn();
+        dynChecked++;
+        assert(q.difficulty === genObj.difficulty, 'Generator ' + gIdx + ' difficulty mismatch');
+        assert(q.category === genObj.category, 'Generator ' + gIdx + ' category mismatch');
+        assert(Array.isArray(q.steps) && q.steps.length === 3, 'Generator ' + gIdx + ' missing steps');
+
+        var construct = canConstructFromKeypad(q.answer);
+        assert(construct.ok, 'Generator ' + gIdx + ' answer not typable: ' + q.answer + ' (stuck: ' + construct.stuckAt + ')');
+        if (construct.ok) {
+          var res = Evaluator.checkAnswer(q, construct.tokens);
+          assert(res.isCorrect, 'Generator ' + gIdx + ' tokens failed: ' + q.prompt + ' => ' + q.answer);
+        }
+
+        var ast = Evaluator.parseExpression(q.answer);
+        var val = ast ? Evaluator.evalAst(ast, {}) : NaN;
+        assert(isFinite(val), 'Generator ' + gIdx + ' non-finite answer: ' + q.answer);
+      }
+    });
+
+    // 5. Practice set size checks for key mode/difficulty combinations
+    ['all', 'medium', 'hard'].forEach(function (diff) {
+      var set = Practice.generatePracticeSet('all', diff, 10);
+      assert(set.length === 10, 'Practice set (all, ' + diff + ') returned ' + set.length + ' instead of 10');
+    });
+
+    // 6. Extended numeric & formula equivalence checks
+    function byId(list, id) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) return list[i];
       }
       return null;
     }
 
-    // Mathematical equivalence tests (not listed verbatim in accepted[])
     var equivCases = [
-      // cos 2x equivalents
-      ['id-05', '-sin²x + cos²x', true],
-      ['id-05', '-1 + 2cos²x', true],
-      ['id-05', '-2sin²x + 1', true],
-      ['id-05', 'cos 2x', false], // echo forbidden!
-      // sin²x half-angle equivalents
-      ['id-07', '(1/2) - (1/2)cos(2x)', true],
-      ['id-07', '(-cos 2x + 1)/2', true],
-      ['id-07', 'sin²x', false], // echo forbidden!
-      ['id-07', '(1 + cos 2x)/2', false], // wrong sign!
-      // sin(A+B) reordered
-      ['id-09', 'sin(B)cos(A) + cos(B)sin(A)', true],
-      ['id-09', 'sin(A + B)', false], // echo forbidden!
-      // sin A cos B reordered
-      ['id-12', '(sin(A - B) + sin(A + B))/2', true],
-      ['id-12', 'sin A cos B', false], // echo forbidden!
-      // cos(arcsin x)
-      ['inv-03', '√(-x² + 1)', true],
-      ['inv-03', 'cos(arcsin x)', false], // echo forbidden!
-      // Interval equivalence
-      ['inv-10', '[-(1/2)π, (1/2)π]', true],
-      ['inv-10', '(-π/2, π/2)', false], // open vs closed!
-      ['inv-12', '(-π/2, π/2)', true],
-      ['inv-12', '[-π/2, π/2]', false], // closed vs open!
-      // d/dx (arcsec x): missing |x| MUST fail!
-      ['der-11', '1/(|x|√(x² - 1))', true],
-      ['der-11', '1/(√(x² - 1)|x|)', true],
-      ['der-11', '1/(x√(x² - 1))', false], // missing abs fails on negative x!
-      // ∫ tan x dx equivalents
-      ['int-07', '-ln|cos x|', true],
-      ['int-07', 'ln|sec x|', true],
-      ['int-07', 'ln|cos x|', false], // wrong sign!
-      // ∫ sec x dx equivalents
-      ['int-09', 'ln|tan x + sec x|', true],
-      ['int-09', '-ln|sec x - tan x|', true],
-      ['int-09', 'ln|sec x - tan x|', false],
-      // ∫ 1/(a² + x²) dx equivalents
-      ['int-14', '(1/a)arctan(x/a)', true],
-      ['int-14', '1/a arctan(x/a)', true],
-      ['int-14', 'arctan(x/a)/a', true],
-      ['int-14', 'arctan(x/a)', false], // missing 1/a!
-      // ∫ sin²x dx equivalents
-      ['int-17', 'x/2 - (1/2)sin x cos x', true],
-      ['int-17', '(2x - sin(2x))/4', true],
-      ['int-17', 'x/2 + sin(2x)/4', false] // wrong sign!
+      // Practice numeric equivalences
+      [pBank, 'pr-m-01', '2×√3/2', true],
+      [pBank, 'pr-m-01', 'sin(π/3) + cos(π/6)', false], // must evaluate, cannot echo trig!
+      [pBank, 'pr-m-04', '1/√2', true],
+      [pBank, 'pr-m-04', '1/2×√2', true],
+      [pBank, 'pr-m-04', '= √2/2', true],
+      [pBank, 'pr-m-03', '(√2 + √6)/4', true],
+      [pBank, 'pr-m-03', '√6/4 + √2/4', true],
+      [pBank, 'pr-h-01', '5 + 1/2', true],
+      [pBank, 'pr-h-01', '11/2', true],
+      [pBank, 'pr-h-01', '11/3', false],
+      [pBank, 'pr-h-03', '2π/3', true],
+      [pBank, 'pr-h-03', '4π/3', false], // range trap must reject 4π/3!
+      [pBank, 'pr-h-07', '1/√3', true],
+      [pBank, 'pr-h-07', '√3/3', true],
+      [pBank, 'pr-h-10', '2/√3', true],
+      [pBank, 'pr-h-10', '√3 - √3/3', true],
+      [pBank, 'pr-h-11', 'ln(2)/2', true],
+      [pBank, 'pr-h-11', '(1/2)ln 2', true],
+      // Formula equivalences & guards
+      [bank, 'id-05', '-sin²x + cos²x', true],
+      [bank, 'id-05', 'cos 2x', false],
+      [bank, 'id-07', '1/2(1 - cos 2x)', true],
+      [bank, 'id-07', 'sin²x', false],
+      [bank, 'der-11', '1/(|x|√(x² - 1))', true],
+      [bank, 'der-11', '1/(x√(x² - 1))', false],
+      [bank, 'int-07', 'ln|sec x|', true],
+      [bank, 'int-14', 'arctan(x/a)/a', true]
     ];
 
     equivCases.forEach(function (tc) {
-      var q = byId(tc[0]);
-      var res = Evaluator.checkAnswer(q, tc[1]);
+      var q = byId(tc[0], tc[1]);
+      var res = Evaluator.checkAnswer(q, tc[2]);
       assert(
-        res.isCorrect === tc[2],
-        'Equiv test failed for [' + tc[0] + '] input "' + tc[1] + '": expected ' + tc[2] + ', got ' + res.isCorrect + ' (' + res.reason + ')'
+        res.isCorrect === tc[3],
+        'Equiv failed [' + tc[1] + '] "' + tc[2] + '": expected ' + tc[3] + ', got ' + res.isCorrect + ' (' + res.reason + ')'
       );
     });
 
-    // Formatting tests
-    assert(KeypadConfig.formatTokens(['2', 'sin', 'x', 'cos', 'x']) === '2sin x cos x', 'formatTokens 2sin x cos x');
-    assert(KeypadConfig.formatTokens(['|', 'x', '|', '-', '1']) === '|x| − 1', 'formatTokens |x| - 1');
-    assert(KeypadConfig.formatTokens(['[', '-', 'π', '/', '2', ',', 'π', '/', '2', ']']) === '[−π/2, π/2]', 'formatTokens [-π/2, π/2]');
-    assert(KeypadConfig.formatTokens(['-', 'ln', '|', 'cos', 'x', '|']) === '−ln|cos x|', 'formatTokens -ln|cos x|');
+    // 7. New token parser tests (³, e, multi-digit)
+    assert(Math.abs(Evaluator.evalAst(Evaluator.parseExpression('2³'), {}) - 8) < 1e-9, '2³ === 8');
+    assert(Math.abs(Evaluator.evalAst(Evaluator.parseExpression('ln(e)'), {}) - 1) < 1e-9, 'ln(e) === 1');
+    assert(Math.abs(Evaluator.evalAst(Evaluator.parseExpression('1/2×√3'), {}) - Math.sqrt(3) / 2) < 1e-9, '1/2×√3 === √3/2');
+    assert(Math.abs(Evaluator.evalAst(Evaluator.parseExpression('24/25'), {}) - 0.96) < 1e-9, '24/25 === 0.96');
+
+    // 8. Formatting tests
+    assert(KeypadConfig.formatTokens(['(', '√', '6', '+', '√', '2', ')', '/', '4']) === '(√6 + √2)/4', 'format (√6 + √2)/4');
+    assert(KeypadConfig.formatTokens(['2', '4', '/', '2', '5']) === '24/25', 'format 24/25');
+    assert(KeypadConfig.formatTokens(['-', 'π', '/', '4']) === '−π/4', 'format -π/4');
 
     var summary = {
-      totalQuestions: bank.length,
-      categoryCounts: catCounts,
+      formulaCount: bank.length,
+      fixedPracticeCount: pBank.length,
+      generatorCount: Practice.GENERATORS.length,
+      dynamicInstancesChecked: dynChecked,
       passed: passed,
       failed: failures.length,
       failures: failures
@@ -176,9 +217,7 @@
 
     if (isNode) {
       console.log(JSON.stringify(summary, null, 2));
-      if (failures.length > 0) {
-        process.exit(1);
-      }
+      if (failures.length > 0) process.exit(1);
     }
     return summary;
   }

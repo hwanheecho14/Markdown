@@ -19,12 +19,12 @@
     if (!str) return '';
     return String(str)
       .replace(/−/g, '-')
-      .replace(/∗|\*/g, '×')
+      .replace(/∗|\*|·/g, '×')
       .replace(/\s+/g, '')
+      .replace(/^=/, '')
       .replace(/^\+/, '');
   }
 
-  // Strip optional trailing "+C" if someone ever passes it in string form
   function stripIntegrationConstant(str) {
     return str.replace(/\+C$/i, '');
   }
@@ -40,7 +40,7 @@
     while (i < s.length) {
       var ch = s[i];
 
-      // Multi-char functions (longest match first)
+      // Multi-char functions (longest match first — guarantees 'sec'/'arcsec' match before 'e')
       var matchedFn = null;
       for (var f = 0; f < FUNCTIONS.length; f++) {
         var fn = FUNCTIONS[f];
@@ -55,7 +55,7 @@
         continue;
       }
 
-      // Numbers (digits and optional decimal)
+      // Numbers (multi-digit integers and optional decimal)
       if ((ch >= '0' && ch <= '9') || ch === '.') {
         var numStr = '';
         while (i < s.length && ((s[i] >= '0' && s[i] <= '9') || s[i] === '.')) {
@@ -67,6 +67,12 @@
 
       if (ch === 'π') {
         tokens.push({ type: 'CONST', value: Math.PI });
+        i++;
+        continue;
+      }
+
+      if (ch === 'e') {
+        tokens.push({ type: 'CONST', value: Math.E });
         i++;
         continue;
       }
@@ -90,7 +96,13 @@
       }
 
       if (ch === '²') {
-        tokens.push({ type: 'SQ', value: '²' });
+        tokens.push({ type: 'POW', value: 2 });
+        i++;
+        continue;
+      }
+
+      if (ch === '³') {
+        tokens.push({ type: 'POW', value: 3 });
         i++;
         continue;
       }
@@ -119,7 +131,6 @@
         continue;
       }
 
-      // Unknown character -> invalid expression
       return null;
     }
 
@@ -210,19 +221,13 @@
     function parsePostfix(insideBar) {
       var node = parsePrimary(insideBar);
       if (!node) return null;
-      while (peek() && peek().type === 'SQ') {
-        consume();
-        node = { type: 'SQ', arg: node };
+      while (peek() && peek().type === 'POW') {
+        var powTok = consume();
+        node = { type: 'POW', arg: node, exp: powTok.value };
       }
       return node;
     }
 
-    /**
-     * Parses the argument right after a function (sin, cos, ln, √).
-     * - If '(' -> parenthesized expression
-     * - If '|' -> absolute-value expression
-     * - Otherwise -> tight bare monomial (e.g., "x", "2x", "x²", "π", "A"), stopping before another function or operator.
-     */
     function parseFuncArg() {
       var tok = peek();
       if (!tok) return null;
@@ -243,7 +248,6 @@
         return { type: 'ABS', arg: barInner };
       }
 
-      // Bare argument (monomial): optional unary minus, optional NUM, optional VAR/CONST, optional ²
       var neg = false;
       if (tok.type === 'OP' && tok.value === '-') {
         consume();
@@ -262,25 +266,22 @@
           var symNode = nextTok.type === 'VAR'
             ? { type: 'VAR', name: nextTok.value }
             : { type: 'NUM', value: nextTok.value };
-          while (peek() && peek().type === 'SQ') {
-            consume();
-            symNode = { type: 'SQ', arg: symNode };
+          while (peek() && peek().type === 'POW') {
+            symNode = { type: 'POW', arg: symNode, exp: consume().value };
           }
           node = { type: 'BIN', op: '×', left: node, right: symNode };
         }
       } else if (tok.type === 'VAR') {
         consume();
         node = { type: 'VAR', name: tok.value };
-        while (peek() && peek().type === 'SQ') {
-          consume();
-          node = { type: 'SQ', arg: node };
+        while (peek() && peek().type === 'POW') {
+          node = { type: 'POW', arg: node, exp: consume().value };
         }
       } else if (tok.type === 'CONST') {
         consume();
         node = { type: 'NUM', value: tok.value };
-        while (peek() && peek().type === 'SQ') {
-          consume();
-          node = { type: 'SQ', arg: node };
+        while (peek() && peek().type === 'POW') {
+          node = { type: 'POW', arg: node, exp: consume().value };
         }
       } else {
         return null;
@@ -293,12 +294,7 @@
       var tok = peek();
       if (!tok) return null;
 
-      if (tok.type === 'NUM') {
-        consume();
-        return { type: 'NUM', value: tok.value };
-      }
-
-      if (tok.type === 'CONST') {
+      if (tok.type === 'NUM' || tok.type === 'CONST') {
         consume();
         return { type: 'NUM', value: tok.value };
       }
@@ -333,16 +329,15 @@
 
       if (tok.type === 'FUNC') {
         consume();
-        var fnPowerCount = 0;
-        while (peek() && peek().type === 'SQ') {
-          consume();
-          fnPowerCount++;
+        var fnPowers = [];
+        while (peek() && peek().type === 'POW') {
+          fnPowers.push(consume().value);
         }
         var fnArg = parseFuncArg();
         if (!fnArg) return null;
         var callNode = { type: 'CALL', fn: tok.value, arg: fnArg };
-        for (var p = 0; p < fnPowerCount; p++) {
-          callNode = { type: 'SQ', arg: callNode };
+        for (var p = 0; p < fnPowers.length; p++) {
+          callNode = { type: 'POW', arg: callNode, exp: fnPowers[p] };
         }
         return callNode;
       }
@@ -369,9 +364,9 @@
         return -evalAst(node.arg, env);
       case 'ABS':
         return Math.abs(evalAst(node.arg, env));
-      case 'SQ': {
+      case 'POW': {
         var v = evalAst(node.arg, env);
-        return v * v;
+        return Math.pow(v, node.exp);
       }
       case 'BIN': {
         var l = evalAst(node.left, env);
@@ -397,8 +392,6 @@
           case 'arccos': return Math.acos(a);
           case 'arctan': return Math.atan(a);
           case 'arccot': return Math.PI / 2 - Math.atan(a);
-          // Standard calculus definition: arcsec(x) = arccos(1/x) for |x| >= 1,
-          // derivative is 1/(|x|√(x² - 1)) on both x > 1 and x < -1.
           case 'arcsec': return Math.abs(a) < 1 ? NaN : Math.acos(1 / a);
           case 'arccsc': return Math.abs(a) < 1 ? NaN : Math.asin(1 / a);
           default: return NaN;
@@ -413,6 +406,10 @@
   // Domain Sample Generators for Numeric Equivalence
   // =========================================================================
   function getSampleEnvs(question) {
+    if (question.mode === 'numeric') {
+      return [{}];
+    }
+
     var vars = question.vars || ['x'];
     var domain = question.domain || 'default';
 
@@ -478,7 +475,6 @@
     }
 
     if (domain === 'absGt1') {
-      // Tests BOTH positive and negative |x| > 1 so missing |x| is caught!
       return [
         { x: -4.12 },
         { x: -2.35 },
@@ -509,7 +505,6 @@
       ];
     }
 
-    // Default general real domain avoiding singularities of tan/sec/csc/cot
     return [
       { x: -1.12 },
       { x: -0.53 },
@@ -605,6 +600,8 @@
   // =========================================================================
   // Main Grading Entry Point
   // =========================================================================
+  var TRIG_KEYWORDS = ['sin', 'cos', 'tan', 'csc', 'sec', 'cot', 'arc'];
+
   function checkAnswer(question, userRawInput) {
     var raw = Array.isArray(userRawInput) ? userRawInput.join('') : String(userRawInput || '');
     var userNorm = normalizeString(raw);
@@ -616,7 +613,16 @@
       return { isCorrect: false, reason: 'empty' };
     }
 
-    // Check anti-echo / form constraints first (e.g., prevent answering sin²x with "sin²x")
+    // For numeric-evaluation practice problems, prevent echoing unevaluated trig functions
+    if (question.mode === 'numeric' && !question.allowTrigInAnswer) {
+      for (var t = 0; t < TRIG_KEYWORDS.length; t++) {
+        if (userNorm.indexOf(TRIG_KEYWORDS[t]) !== -1) {
+          return { isCorrect: false, reason: 'must_evaluate' };
+        }
+      }
+    }
+
+    // Anti-echo / form constraints for formula identities
     if (question.forbidSubstrings && question.forbidSubstrings.length > 0) {
       for (var f = 0; f < question.forbidSubstrings.length; f++) {
         if (userNorm.indexOf(normalizeString(question.forbidSubstrings[f])) !== -1) {
@@ -642,7 +648,7 @@
       ? question.accepted
       : [question.answer];
 
-    // Layer 1: Exact normalized string comparison against accepted answers
+    // Layer 1: Exact normalized string match
     for (var i = 0; i < acceptedList.length; i++) {
       if (userNorm === normalizeString(acceptedList[i])) {
         return { isCorrect: true, reason: 'exact' };
@@ -664,7 +670,7 @@
       return { isCorrect: false, reason: 'mismatch' };
     }
 
-    // Layer 3: Symbolic/Numerical mathematical equivalence check
+    // Layer 3: AST numerical equivalence (handles √3/2 vs 1/2×√3, 1/√3 vs √3/3, algebraic reorderings, etc.)
     var userAst = parseExpression(userNorm);
     if (!userAst) {
       return { isCorrect: false, reason: 'syntax' };

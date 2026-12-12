@@ -9,7 +9,7 @@
   'use strict';
 
   /**
-   * Always-visible quick row (no tab switching needed for the most frequent tokens)
+   * Always-visible quick row (9 keys) — fast thumb access across both Formula & Practice modes
    */
   var QUICK_KEYS = [
     { token: '+', label: '+', kind: 'op' },
@@ -17,14 +17,14 @@
     { token: '/', label: '/', kind: 'op' },
     { token: '(', label: '(', kind: 'bracket' },
     { token: ')', label: ')', kind: 'bracket' },
+    { token: '√', label: '√', kind: 'fn' },
+    { token: 'π', label: 'π', kind: 'const' },
     { token: '²', label: '²', kind: 'sup' },
-    { token: '1', label: '1', kind: 'num' },
-    { token: '2', label: '2', kind: 'num' },
     { token: 'x', label: 'x', kind: 'var' }
   ];
 
   /**
-   * Tab 1: Trigonometric & Inverse Trigonometric functions (4x3 grid)
+   * Tab 1: Trigonometric & Inverse Trigonometric Functions (4x4 = 16 keys)
    */
   var TRIG_KEYS = [
     { token: 'sin', label: 'sin', kind: 'fn' },
@@ -38,34 +38,52 @@
     { token: 'arctan', label: 'arctan', kind: 'inv' },
     { token: 'arcsec', label: 'arcsec', kind: 'inv' },
     { token: 'arccsc', label: 'arccsc', kind: 'inv' },
-    { token: 'arccot', label: 'arccot', kind: 'inv' }
+    { token: 'arccot', label: 'arccot', kind: 'inv' },
+    { token: 'ln', label: 'ln', kind: 'fn' },
+    { token: '|', label: '|', kind: 'bracket' },
+    { token: 'A', label: 'A', kind: 'var' },
+    { token: 'B', label: 'B', kind: 'var' }
   ];
 
   /**
-   * Tab 2: Symbols, Operators, Constants, Variables & Interval Notation (5x3 grid)
-   * Note: +, -, /, (, ), ², 1, 2, x remain permanently accessible in QUICK_KEYS directly above.
+   * Tab 2: Numbers (0-9), Operators, Constants & Intervals (5x4 = 20 keys)
+   * Same 4-row height as Tab 1 for zero layout shift when switching tabs.
    */
-  var SYMBOL_KEYS = [
+  var NUMBER_KEYS = [
+    { token: '7', label: '7', kind: 'num' },
+    { token: '8', label: '8', kind: 'num' },
+    { token: '9', label: '9', kind: 'num' },
     { token: '×', label: '×', kind: 'op' },
-    { token: '|', label: '|', kind: 'bracket' },
-    { token: '√', label: '√', kind: 'fn' },
-    { token: 'ln', label: 'ln', kind: 'fn' },
-    { token: 'π', label: 'π', kind: 'const' },
+    { token: 'e', label: 'e', kind: 'const' },
+    { token: '4', label: '4', kind: 'num' },
+    { token: '5', label: '5', kind: 'num' },
+    { token: '6', label: '6', kind: 'num' },
+    { token: '=', label: '=', kind: 'op' },
+    { token: '³', label: '³', kind: 'sup' },
+    { token: '1', label: '1', kind: 'num' },
+    { token: '2', label: '2', kind: 'num' },
+    { token: '3', label: '3', kind: 'num' },
     { token: 'a', label: 'a', kind: 'var' },
-    { token: 'A', label: 'A', kind: 'var' },
-    { token: 'B', label: 'B', kind: 'var' },
-    { token: '∞', label: '∞', kind: 'const' },
+    { token: ',', label: ',', kind: 'bracket' },
     { token: '0', label: '0', kind: 'num' },
     { token: '[', label: '[', kind: 'bracket' },
     { token: ']', label: ']', kind: 'bracket' },
-    { token: ',', label: ',', kind: 'bracket' },
-    { token: '∪', label: '∪', kind: 'op' },
-    { token: '4', label: '4', kind: 'num' }
+    { token: '∞', label: '∞', kind: 'const' },
+    { token: 'ln', label: 'ln', kind: 'fn' }
   ];
 
-  var ALL_KEY_TOKENS = QUICK_KEYS.concat(TRIG_KEYS, SYMBOL_KEYS).map(function (k) {
-    return k.token;
-  });
+  // Deduplicated list of all available keypad tokens
+  var ALL_KEY_TOKENS = (function () {
+    var seen = {};
+    var out = [];
+    QUICK_KEYS.concat(TRIG_KEYS, NUMBER_KEYS).forEach(function (k) {
+      if (!seen[k.token]) {
+        seen[k.token] = true;
+        out.push(k.token);
+      }
+    });
+    return out;
+  })();
 
   var FUNC_SET = {
     sin: true, cos: true, tan: true, csc: true, sec: true, cot: true,
@@ -74,8 +92,9 @@
   };
 
   var ATOM_SET = {
-    x: true, a: true, A: true, B: true, 'π': true, '∞': true,
-    '0': true, '1': true, '2': true, '4': true
+    x: true, a: true, A: true, B: true, 'π': true, e: true, '∞': true,
+    '0': true, '1': true, '2': true, '3': true, '4': true,
+    '5': true, '6': true, '7': true, '8': true, '9': true
   };
 
   /**
@@ -103,7 +122,7 @@
       var isUnarySign =
         (cur === '-' || cur === '+') &&
         (prev === '(' || prev === '[' || prev === ',' || prev === '+' ||
-          prev === '-' || prev === '×' || prev === '/' || prev === '∪' || prevWasOpeningBar);
+          prev === '-' || prev === '×' || prev === '/' || prev === '=' || prevWasOpeningBar);
 
       if (cur === '|') {
         out += curDisplay;
@@ -112,7 +131,7 @@
         continue;
       }
 
-      if (cur === '²') {
+      if (cur === '²' || cur === '³') {
         out += curDisplay;
         prevWasUnary = false;
         continue;
@@ -130,7 +149,13 @@
         continue;
       }
 
-      if (cur === '∪' || prev === '∪') {
+      if (cur === '=') {
+        out += ' =';
+        prevWasUnary = false;
+        continue;
+      }
+
+      if (prev === '=') {
         out += ' ' + curDisplay;
         prevWasUnary = isUnarySign;
         continue;
@@ -171,22 +196,22 @@
         continue;
       }
 
-      // Space between function name and bare atom/arg: e.g. "sin x", "cos 2x", "sec x tan x"
+      // Space between function name and bare atom/arg: e.g. "sin x", "cos 2x", "ln 2"
       if (FUNC_SET[prev] && (ATOM_SET[cur] || FUNC_SET[cur])) {
         out += ' ' + curDisplay;
         prevWasUnary = false;
         continue;
       }
 
-      // Space between atom and next trig/ln function: e.g. "x cos x", "sin A cos B"
-      if ((prev === 'x' || prev === 'a' || prev === 'A' || prev === 'B' || prev === 'π') && FUNC_SET[cur]) {
+      // Space between var/const and next trig/ln function: e.g. "x cos x", "sin A cos B"
+      if ((prev === 'x' || prev === 'a' || prev === 'A' || prev === 'B' || prev === 'π' || prev === 'e') && FUNC_SET[cur]) {
         out += ' ' + curDisplay;
         prevWasUnary = false;
         continue;
       }
 
-      // e.g. "sin²x" -> no space between ² and x, space between ² and another function
-      if (prev === '²' && FUNC_SET[cur]) {
+      // Space between superscript and another function: e.g. "sin²x cos x"
+      if ((prev === '²' || prev === '³') && FUNC_SET[cur]) {
         out += ' ' + curDisplay;
         prevWasUnary = false;
         continue;
@@ -202,7 +227,8 @@
   return {
     QUICK_KEYS: QUICK_KEYS,
     TRIG_KEYS: TRIG_KEYS,
-    SYMBOL_KEYS: SYMBOL_KEYS,
+    NUMBER_KEYS: NUMBER_KEYS,
+    SYMBOL_KEYS: NUMBER_KEYS, // backwards-compatible alias
     ALL_KEY_TOKENS: ALL_KEY_TOKENS,
     formatTokens: formatTokens
   };

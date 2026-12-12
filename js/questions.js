@@ -858,6 +858,20 @@
     }
   ];
 
+  // Difficulty classification for formula bank ('medium' = 중, 'hard' = 상)
+  var HARD_FORMULA_IDS = {
+    'id-06': true, 'id-11': true, 'id-12': true, 'id-13': true, 'id-14': true,
+    'inv-05': true, 'inv-06': true, 'inv-07': true, 'inv-08': true, 'inv-09': true, 'inv-15': true,
+    'der-11': true, 'der-12': true, 'der-13': true, 'der-14': true, 'der-15': true,
+    'int-09': true, 'int-10': true, 'int-13': true, 'int-14': true, 'int-15': true,
+    'int-16': true, 'int-17': true, 'int-18': true
+  };
+
+  QUESTION_BANK.forEach(function (q) {
+    q.quizType = 'formula';
+    q.difficulty = HARD_FORMULA_IDS[q.id] ? 'hard' : 'medium';
+  });
+
   return {
     CATEGORIES: CATEGORIES,
     QUESTION_BANK: QUESTION_BANK

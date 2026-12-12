@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090d16" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>미적분학 삼각함수 공식 퀴즈</title>
+  <title>미적분학 삼각함수 공식 · 실전 퀴즈</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
@@ -32,6 +32,22 @@
         <div id="progress-fill" class="progress-fill"></div>
       </div>
 
+      <!-- 모드 선택 (공식 암기 / 실전 계산 / 통합) + 난이도 필터 (전체 / 중 / 상) -->
+      <div class="filter-row" role="group" aria-label="출제 모드 및 난이도 선택">
+        <div class="seg-group mode-group" id="mode-bar" role="group" aria-label="퀴즈 모드">
+          <button type="button" class="seg-btn is-active" data-mode="formula">공식 암기</button>
+          <button type="button" class="seg-btn" data-mode="practice">실전 계산</button>
+          <button type="button" class="seg-btn" data-mode="mixed">통합</button>
+        </div>
+
+        <div class="seg-group diff-group" id="difficulty-bar" role="group" aria-label="난이도 필터">
+          <button type="button" class="seg-btn is-active" data-difficulty="all">전체</button>
+          <button type="button" class="seg-btn" data-difficulty="medium">중</button>
+          <button type="button" class="seg-btn" data-difficulty="hard">상</button>
+        </div>
+      </div>
+
+      <!-- 카테고리 필터 칩 -->
       <nav class="category-bar" id="category-bar" aria-label="공식 카테고리 필터"></nav>
     </header>
 
@@ -41,6 +57,8 @@
       <section class="question-stage" id="question-stage" aria-live="polite">
         <div class="question-card" id="question-card">
           <div class="question-meta">
+            <span id="question-diff-badge" class="diff-badge is-medium">중</span>
+            <span id="question-type-tag" class="type-tag">공식</span>
             <span id="question-cat-tag" class="cat-tag">미분</span>
             <span id="question-sublabel" class="sublabel-text">삼각함수 미분</span>
             <span id="question-condition" class="condition-chip hidden"></span>
@@ -52,7 +70,7 @@
           </div>
         </div>
 
-        <!-- 정답/오답 피드백 배너 -->
+        <!-- 정답/오답 피드백 및 단계별 풀이 배너 -->
         <div id="feedback-box" class="feedback-box hidden" role="status">
           <div class="feedback-header">
             <span id="feedback-icon" class="feedback-icon" aria-hidden="true"></span>
@@ -63,7 +81,8 @@
             <span class="model-label">정답</span>
             <span id="feedback-model-answer" class="model-answer math-font"></span>
           </div>
-          <div id="feedback-tip" class="feedback-tip"></div>
+          <div id="feedback-tip" class="feedback-tip hidden"></div>
+          <ol id="feedback-steps" class="feedback-steps hidden"></ol>
         </div>
       </section>
 
@@ -73,7 +92,7 @@
           <div id="assembly-scroll" class="assembly-scroll">
             <span id="assembly-display" class="assembly-display math-font"></span>
             <span id="assembly-cursor" class="assembly-cursor" aria-hidden="true"></span>
-            <span id="assembly-placeholder" class="assembly-placeholder">아래 키패드로 공식을 조립하세요</span>
+            <span id="assembly-placeholder" class="assembly-placeholder">아래 키패드로 답을 조립하세요</span>
           </div>
           <span id="integral-c-badge" class="integral-c-badge math-font hidden">+ C</span>
         </div>
@@ -100,20 +119,20 @@
         <!-- 자주 쓰는 기호 고정 퀵 열 -->
         <div class="quick-row" id="quick-row" role="group" aria-label="자주 쓰는 기호"></div>
 
-        <!-- 탭 전환 바 -->
+        <!-- 탭 전환 바: 함수 탭 / 숫자·연산 탭 -->
         <div class="keypad-tabs" role="tablist" aria-label="키패드 탭">
           <button type="button" class="tab-btn is-active" id="tab-trig" data-tab="trig" role="tab" aria-selected="true">
-            삼각·역삼각
+            함수 (삼각·역삼각)
           </button>
-          <button type="button" class="tab-btn" id="tab-symbols" data-tab="symbols" role="tab" aria-selected="false">
-            기호·연산·숫자
+          <button type="button" class="tab-btn" id="tab-numbers" data-tab="numbers" role="tab" aria-selected="false">
+            숫자·연산 (0~9)
           </button>
         </div>
 
-        <!-- 탭 그리드 영역 -->
+        <!-- 탭 그리드 영역 (동일 4행 높이) -->
         <div class="keypad-grid-wrap">
           <div class="keypad-grid grid-trig" id="grid-trig" role="tabpanel" aria-labelledby="tab-trig"></div>
-          <div class="keypad-grid grid-symbols hidden" id="grid-symbols" role="tabpanel" aria-labelledby="tab-symbols"></div>
+          <div class="keypad-grid grid-numbers hidden" id="grid-numbers" role="tabpanel" aria-labelledby="tab-numbers"></div>
         </div>
       </section>
     </main>
@@ -158,6 +177,7 @@
 
   <script defer src="js/keypad-config.js"></script>
   <script defer src="js/questions.js"></script>
+  <script defer src="js/practice.js"></script>
   <script defer src="js/evaluator.js"></script>
   <script defer src="js/app.js"></script>
 </body>
